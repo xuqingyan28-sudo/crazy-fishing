@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>疯狂钓鱼</title><style>body{background:linear-gradient(180deg,#aee7ff,#4db8e8 38%,#0b6fa8)}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;font-family:system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+#hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-around;padding:14px 8px;color:#fff;font-weight:700;font-size:17px;z-index:5;text-shadow:0 2px 8px rgba(0,0,0,.45)}
+canvas{display:block;width:100vw;height:100dvh}
+#tip{position:fixed;bottom:18px;left:0;right:0;text-align:center;color:#fff;font-size:15px;opacity:.92;z-index:5;text-shadow:0 2px 8px rgba(0,0,0,.5);pointer-events:none;padding:0 16px}
+.hidden{display:none!important}
+#over{position:fixed;inset:0;background:rgba(10,12,35,.55);display:flex;align-items:center;justify-content:center;z-index:10}
+.card{background:#fff;border-radius:24px;padding:32px 28px;text-align:center;width:min(84vw,340px);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.big{font-size:30px;font-weight:800;margin-bottom:12px;color:#23264d}
+.card p{font-size:17px;color:#444;margin:8px 0;line-height:1.6}
+.card button{margin-top:18px;background:linear-gradient(135deg,#ff7a59,#ffb347);color:#fff;border:0;border-radius:999px;padding:14px 38px;font-size:18px;font-weight:700;cursor:pointer}
+.card button:active{transform:scale(.96)}
+</style></head>
+<body><div id="hud"><div>🐟 <span id="score">0</span></div><div>关卡 <span id="level">1</span></div><div>⏱ <span id="time">60</span>s</div></div>
+<canvas id="game"></canvas>
+<div id="tip">👆 点一下放钩，钩子摆到鱼上方时出手 · 抓够分数过关！</div>
+<div id="over" class="hidden"><div class="card"><div class="big" id="overTitle">🎣 结算</div><p id="result"></p><p id="best"></p><button id="again">再来一局</button></div></div>
+<script>
+const c=document.getElementById('game'),x=c.getContext('2d');
+let W,H,DPR;function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*DPR;c.height=H*DPR;x.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);resize();
+const $=id=>document.getElementById(id);
+let score,level,timeLeft,fishes,hook,particles,floats,playing,frame,timer,caught;
+const KINDS=[{e:'🐟',v:10,s:1},{e:'🐠',v:20,s:1.25},{e:'🦐',v:30,s:1.5},{e:'🦀',v:40,s:0.8},{e:'🐡',v:60,s:0.7},{e:'👢',v:-20,s:0.6}];
+function target(){return 120+level*80}
+function spawn(){const k=KINDS[Math.floor(Math.random()*KINDS.length)];
+ const dir=Math.random()<0.5?1:-1;
+ fishes.push({x:dir>0?-50:W+50,y:H*(0.45+Math.random()*0.42),dir,sp:(0.7+Math.random()*1.1+level*0.12)*k.s,k,ph:Math.random()*6})}
+function reset(){score=0;level=1;caught=0;playing=true;$('over').classList.add('hidden');startLevel()}
+function startLevel(){timeLeft=60;fishes=[];particles=[];floats=[];frame=0;
+ hook={state:'swing',ang:0,len:70,caught:null};
+ for(let i=0;i<7;i++){spawn();fishes[i].x=Math.random()*W}
+ clearInterval(timer);timer=setInterval(()=>{if(!playing)return;timeLeft--;upd();
+  if(timeLeft<=0){if(score>=target()){level++;floats.push({x:W/2,y:H*0.3,t:'🎉 过关！',a:1.6});startLevel()}else gameOver()}},1000);
+ upd()}
+function upd(){$('score').textContent=score+'/'+target();$('level').textContent=level;$('time').textContent=timeLeft}
+function hookPos(){const ox=W/2,oy=H*0.16;return{x:ox+Math.sin(hook.ang)*hook.len,y:oy+Math.cos(hook.ang)*hook.len,ox,oy}}
+c.addEventListener('pointerdown',()=>{if(playing&&hook.state==='swing')hook.state='drop'});
+function burst(bx,by){for(let i=0;i<16;i++)particles.push({x:bx,y:by,vx:(Math.random()-0.5)*5,vy:-Math.random()*4,a:1,r:2+Math.random()*3})}
+function step(){if(!playing)return;frame++;
+ if(Math.random()<0.012&&fishes.length<11)spawn();
+ for(const f of fishes){f.x+=f.dir*f.sp;f.y+=Math.sin(frame*0.05+f.ph)*0.35}
+ fishes=fishes.filter(f=>f.x>-80&&f.x<W+80&&f!==hook.caught);
+ if(hook.state==='swing'){hook.ang=Math.sin(frame*0.028)*0.95;hook.len=70}
+ else if(hook.state==='drop'){hook.len+=7;const p=hookPos();
+  for(const f of fishes){if(Math.hypot(p.x-f.x,p.y-f.y)<34){hook.caught=f;hook.state='reel';burst(p.x,p.y);break}}
+  if(p.y>H*0.96)hook.state='reel'}
+ else if(hook.state==='reel'){hook.len-=6;
+  if(hook.len<=70){hook.len=70;
+   if(hook.caught){const v=hook.caught.k.v;score=Math.max(0,score+v);if(v>0)caught++;
+    floats.push({x:W/2,y:H*0.24,t:(v>0?'+':'')+v+' '+hook.caught.k.e,a:1.3});hook.caught=null;upd()}
+   hook.state='swing'}}
+}
+function gameOver(){playing=false;clearInterval(timer);
+ const best=Math.max(score,+(localStorage.getItem('fish-best')||0));localStorage.setItem('fish-best',best);
+ $('overTitle').textContent='🎣 结算';
+ $('result').innerHTML='到达第 <b>'+level+'</b> 关 · 抓到 <b>'+caught+'</b> 条<br>得分 <b>'+score+'</b>（目标 '+target()+'）';
+ $('best').textContent='🏆 历史最佳：'+best;$('over').classList.remove('hidden')}
+function draw(){requestAnimationFrame(draw);step();
+ const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#bdeaff');g.addColorStop(0.34,'#5ec2ec');g.addColorStop(1,'#0a5f92');
+ x.fillStyle=g;x.fillRect(0,0,W,H);
+ x.fillStyle='#ffe9a8';x.beginPath();x.arc(W*0.85,64,30,0,7);x.fill();
+ // boat
+ x.fillStyle='#8a5a2b';x.beginPath();x.moveTo(W/2-72,H*0.16);x.lineTo(W/2+72,H*0.16);x.lineTo(W/2+48,H*0.16+30);x.lineTo(W/2-48,H*0.16+30);x.closePath();x.fill();
+ x.font='34px system-ui';x.textAlign='center';x.fillText('🧑‍🎣',W/2,H*0.16-4);
+ // waves
+ x.strokeStyle='rgba(255,255,255,.55)';x.lineWidth=3;
+ for(let r=0;r<3;r++){x.beginPath();for(let i=0;i<=W;i+=14){const y=H*0.34+r*22+Math.sin(i*0.05+frame*0.06+r)*4;i===0?x.moveTo(i,y):x.lineTo(i,y)}x.stroke()}
+ // fish
+ for(const f of fishes){x.save();x.translate(f.x,f.y);if(f.dir<0)x.scale(-1,1);
+  x.font='40px system-ui';x.textAlign='center';x.textBaseline='middle';x.fillText(f.k.e,0,0);x.restore()}
+ x.textBaseline='alphabetic';
+ // line + hook
+ const p=hookPos();x.strokeStyle='rgba(255,255,255,.9)';x.lineWidth=2.5;
+ x.beginPath();x.moveTo(p.ox,p.oy);x.lineTo(p.x,p.y);x.stroke();
+ x.font='30px system-ui';x.textAlign='center';x.fillText('🪝',p.x,p.y+12);
+ if(hook.caught){x.font='40px system-ui';x.fillText(hook.caught.k.e,p.x,p.y+44)}
+ // seaweed
+ x.font='30px system-ui';for(let i=0;i<6;i++)x.fillText('🌿',(i*83+30)%W,H-14);
+ particles=particles.filter(q=>q.a>0);
+ for(const q of particles){x.globalAlpha=q.a;x.fillStyle='#e8fbff';x.beginPath();x.arc(q.x,q.y,q.r,0,7);x.fill();q.x+=q.vx;q.y+=q.vy;q.a-=0.035}
+ x.globalAlpha=1;x.font='bold 24px system-ui';x.textAlign='center';
+ floats=floats.filter(f=>f.a>0);
+ for(const f of floats){x.globalAlpha=Math.min(f.a,1);x.fillStyle='#fff176';x.fillText(f.t,f.x,f.y);f.y-=1.1;f.a-=0.02}
+ x.globalAlpha=1;
+}
+$('again').onclick=reset;reset();draw();
+</script></body></html>
